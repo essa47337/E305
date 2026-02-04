@@ -1,0 +1,155 @@
+task.spawn(function()
+	if game.PlaceId == 2534724415 then
+		_G.IgnoreWarns = true
+		script_key = _G.key
+		loadstring(game:HttpGet("https://api.luarmor.net/files/v3/loaders/e72dda22a300c4de5ded1a43123b0e20.lua"))()
+	end
+end)
+
+repeat
+	task.wait()
+until _G.Functions
+
+-- enable auto respawn
+_G.Window.TabModule.Tabs[1].Elements[3].Callback(true)
+
+local http_service = game:GetService("HttpService")
+local teleport_service = game:GetService("TeleportService")
+local players = game:GetService("Players")
+local core_gui = game:GetService("CoreGui")
+
+local CheckCallsign: RemoteFunction = game.ReplicatedStorage:WaitForChild("FE"):WaitForChild("CheckCallsign")
+local CanChange: RemoteFunction = game.ReplicatedStorage:WaitForChild("FE"):WaitForChild("CanChangeTeam")
+local TeamChangeRemote: RemoteEvent = game.ReplicatedStorage:WaitForChild("FE"):WaitForChild("TeamChange")
+local GetWantedLevel = game:GetService("ReplicatedStorage").FE.GetWantedLevel
+
+if not CheckCallsign or not TeamChangeRemote or not CanChange or not GetWantedLevel then
+	warn("Error during finding required remotes.")
+	return
+end
+
+local server_hop = loadstring(
+	game:HttpGet("https://raw.githubusercontent.com/Cesare0328/my-scripts/refs/heads/main/CachedServerhop.lua")
+)
+
+local function is_kicked()
+	return core_gui.RobloxPromptGui.promptOverlay:FindFirstChild("ErrorPrompt")
+end
+
+task.spawn(function()
+	while task.wait() do
+		if is_kicked() then
+			core_gui.RobloxPromptGui.promptOverlay:WaitForChild("ErrorPrompt"):Destroy()
+			server_hop()
+		end
+	end
+end)
+
+-- wanted players
+local function howManyWanted()
+	local wantedCount = 0
+	for _, player in ipairs(players:GetPlayers()) do
+		local result = GetWantedLevel:InvokeServer(player)
+		local firstNumber = tonumber(tostring(result):match("^(%d+)"))
+		if firstNumber and firstNumber ~= 0 then
+			wantedCount += 1
+		end
+	end
+	return wantedCount
+end
+
+-- autohop
+task.spawn(function()
+	while task.wait(1) do
+		print("Wanted left: " .. howManyWanted())
+		if howManyWanted() == 0 then
+			server_hop()
+			return
+		end
+	end
+end)
+
+-- failsafe if stuck on civilian
+task.spawn(function()
+	local timeStuck = 0
+	while task.wait(1) do
+		local team = players.LocalPlayer:GetAttribute("Team")
+		if team == "Civilian" then
+			timeStuck += 1
+			if timeStuck >= 5 then
+				warn("stuck on Civilian for too long. Hopping...")
+				server_hop()
+			end
+		else
+			timeStuck = 0
+		end
+	end
+end)
+
+
+generateCallsign = function()
+	local letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	local function randomLetters(count)
+		local result = ""
+		for _ = 1, count do
+			local index = math.random(1, #letters)
+			result = result .. letters:sub(index, index)
+		end
+		return result
+	end
+
+	local function randomNumbers(min, max)
+		return tostring(math.random(min, max))
+	end
+
+	local prefix = randomLetters(2)
+	local suffix = randomNumbers(10, 99)
+	return prefix .. "-" .. suffix
+end
+
+-- team change
+local canChangeTeamRes = CanChange:InvokeServer(game.Teams.Police)
+
+if canChangeTeamRes == "Full" then
+	server_hop()
+	return
+elseif canChangeTeamRes == "Good" then
+	print("good to go")
+
+	local Callsign = generateCallsign()
+	local callsignValid = CheckCallsign:InvokeServer(Callsign)
+
+	if not callsignValid then
+		warn("Callsign rejected.")
+		server_hop()
+		return
+	end
+
+	TeamChangeRemote:FireServer(game.Teams.Police, Callsign)
+
+	repeat
+		task.wait()
+	until players.LocalPlayer.Backpack:FindFirstChild("Handcuffs")
+
+
+
+
+
+		_G.Window.TabModule.Tabs[1].Elements[10].Callback()
+		task.wait(1)
+
+	
+
+
+	-- enable auto arrest
+	_G.Window.TabModule.Tabs[1].Elements[7].Callback(true)
+elseif canChangeTeamRes == "Wanted" then
+	warn("You are wanted or already on the team.")
+	return
+end
+
+task.spawn(function()
+	while task.wait(120) do
+		game.Players.LocalPlayer:Kick()
+	end
+end)
